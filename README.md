@@ -1,5 +1,7 @@
 # Bee's Ultimate Kanji Dictionary
 
+[![Discord](https://img.shields.io/discord/754001738184392704?logo=discord&label=Discord)](https://discord.skerritt.blog)
+
 A self-updating Yomitan kanji dictionary built from
 [Jiten](https://jiten.moe), with
 [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) fallback
