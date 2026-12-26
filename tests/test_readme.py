@@ -77,12 +77,23 @@ def test_frequency_weight_hero_strip_is_the_exact_final_yomitan_capture_set():
     assert "300px" not in README
 
 
+def test_each_download_has_its_own_picture():
+    section = README.split("## Which one do I download?", 1)[1].split("\n## ", 1)[0]
+    links = _local_image_links(section)
+    assert "docs/images/real-yomitan/ba-main-light.png" in links
+    assert "docs/images/real-yomitan/ba-kanji-view-light.png" in links
+
+
 def test_download_and_update_urls_match_generator():
     # The README must point at the same canonical download + auto-update URLs
     # the generator writes into index.json, so the docs never drift from code.
     idx = bk.build_index(revision="0.0.0")
     assert idx["downloadUrl"] in README, "README download URL drifted from generator"
     assert idx["indexUrl"] in README, "README auto-update index URL drifted from generator"
+    view = bk.build_index("0.0.0", bk.KANJI_VIEW_EDITION)
+    assert view["downloadUrl"] in README, "README kanji-view download URL drifted"
+    assert view["indexUrl"] in README, "README kanji-view index URL drifted"
+    assert view["title"] in README
 
 
 def test_documented_build_command_targets_real_module():

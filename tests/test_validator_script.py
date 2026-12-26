@@ -9,6 +9,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+import zipfile
 
 import pytest
 
@@ -167,3 +168,62 @@ def test_node_validator_rejects_dangling_media_in_a_later_term_bank(tmp_path):
 
     assert proc.returncode != 0
     assert "dangling img asset reference: missing-from-second-bank.png" in proc.stderr
+
+
+def _validate(*args):
+    if shutil.which("node") is None:
+        pytest.skip("node not available")
+    if not (ROOT / "node_modules" / "ajv").exists():
+        pytest.skip("node_modules not installed")
+    return subprocess.run(
+        ["node", str(ROOT / "scripts" / "validate_yomitan.mjs"), *map(str, args)],
+        capture_output=True, text=True, check=False,
+    )
+
+
+def _write_editions(tmp_path, banks=None):
+    banks = banks or _banks()
+    main = tmp_path / bk.ZIP_NAME
+    main.write_bytes(bk.build_zip(banks, "2026.08.16", manifest=_manifest()))
+    view = tmp_path / bk.KANJI_VIEW_ZIP_NAME
+    view.write_bytes(bk.build_zip(
+        banks, "2026.08.16", manifest=_manifest(), edition=bk.KANJI_VIEW_EDITION
+    ))
+    return main, view
+
+
+def test_node_validator_tells_the_two_editions_apart(tmp_path):
+    main, view = _write_editions(tmp_path)
+    accepted = _validate("--kanji-view", view)
+    assert accepted.returncode == 0, accepted.stderr + accepted.stdout
+
+    view_as_main = _validate(view)
+    assert view_as_main.returncode != 0
+    assert 'forbidden bank in "Bee\'s Ultimate Kanji Dictionary": kanji_bank_1.json' in view_as_main.stderr
+
+    main_as_view = _validate("--kanji-view", main)
+    assert main_as_view.returncode != 0
+    assert "forbidden bank" in main_as_view.stderr
+    assert "term_bank_1.json" in main_as_view.stderr
+    for proc in (view_as_main, main_as_view):
+        for field in ("title", "indexUrl", "downloadUrl"):
+            assert f"index.json {field} is" in proc.stderr
+
+
+@pytest.mark.parametrize("name", ["kanji_bank_1.json", "term_meta_bank_1.json", "tag_bank_1.json"])
+def test_node_validator_rejects_foreign_banks_in_the_main_zip(tmp_path, name):
+    main, _ = _write_editions(tmp_path)
+    with zipfile.ZipFile(main, "a") as archive:
+        archive.writestr(name, "[]")
+    proc = _validate(main)
+    assert proc.returncode != 0
+    assert f"Dictionary\": {name}" in proc.stderr
+
+
+def test_node_validator_rejects_a_stat_yomitan_would_hide(tmp_path):
+    banks = _banks()
+    banks["tag_bank"] = [tag for tag in bk.KANJI_STAT_TAGS if tag[0] != "strokes"]
+    _, view = _write_editions(tmp_path, banks)
+    proc = _validate("--kanji-view", view)
+    assert proc.returncode != 0
+    assert "Yomitan would hide it: strokes" in proc.stderr

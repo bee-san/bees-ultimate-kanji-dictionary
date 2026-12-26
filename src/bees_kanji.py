@@ -1945,26 +1945,87 @@ def build_term_entry(record, enrichment=None):
     ]
 
 
+# Yomitan shows a kanji-bank stat only when the dictionary's own tag bank names
+# it; the tag's category picks the box and its order the row. Hachidori ignores
+# the tag bank and shows the stat names themselves, sorted, so they are written
+# to be read. "strokes" stays lower-case because the {stroke-count} Anki marker
+# of both apps looks for exactly that name in the "misc" category.
+KANJI_STAT_TAGS = [
+    # [name, category, order, label, score]
+    ["Frequency rank", "misc", 0, "Frequency rank", 0],
+    ["Grade", "misc", 1, "Grade", 0],
+    ["JLPT", "misc", 2, "JLPT", 0],
+    ["strokes", "misc", 3, "Strokes", 0],
+    ["Frequency weight", "class", 0, "Frequency weight", 0],
+    ["Common words", "class", 1, "Common words", 0],
+]
+
+
+def _frequency_weight_stat(record):
+    """The pie's legend as one line of text, or None without frequency data."""
+    segments = reading_frequency_distribution(record)["segments"]
+    return ", ".join(
+        f"{segment['reading'] or 'Other'} {segment['percent']}%" for segment in segments
+    ) or None
+
+
+def _plain_reading(ruby):
+    """A word's whole reading in kana, or None when its ruby does not give one.
+
+    Jiten writes その場[ば]: kana before a kanji share its segment but are not
+    part of the bracketed reading.
+    """
+    reading = ""
+    for base, kana in ruby:
+        if kana:
+            rest = base
+            while rest and _is_frequency_kana(rest[0]):
+                rest = rest[1:]
+            reading += base[:len(base) - len(rest)] + (kana if rest else "")
+        else:
+            reading += base
+    return None if any(map(_is_han_character, reading)) else reading
+
+
+def _common_words_stat(record):
+    """The compact card's common words as plain text, or None without any."""
+    words = []
+    for word in record.get("global_words") or []:
+        reading = _plain_reading(word["ruby"])
+        words.append(
+            word["surface"] if reading in (None, word["surface"])
+            else f"{word['surface']} ({reading})"
+        )
+    return ", ".join(words) or None
+
+
 def build_kanji_entry(record):
-    """Build one Yomitan kanji-bank native entry for a normalized record."""
-    stats = {}
-    if record["frequency_rank"] is not None:
-        stats["Frequency rank"] = str(record["frequency_rank"])
-    if record["grade"] is not None:
-        stats["Grade"] = str(record["grade"])
-    jl = _jlpt_label(record["jlpt"])
-    if jl:
-        stats["JLPT"] = jl
-    if record["stroke_count"] is not None:
-        stats["Strokes"] = str(record["stroke_count"])
+    """Build one Yomitan kanji-bank native entry for a normalized record.
+
+    A stat without source data is left out, so a KANJIDIC2-only character keeps
+    only what KANJIDIC2 has.
+    """
+    stats = {
+        "Frequency rank": record["frequency_rank"],
+        "Grade": record["grade"],
+        "JLPT": _jlpt_label(record["jlpt"]),
+        "strokes": record["stroke_count"],
+        "Frequency weight": _frequency_weight_stat(record),
+        "Common words": _common_words_stat(record),
+    }
     return [
         record["character"],
         " ".join(record["on"]),
         " ".join(record["kun"]),
         "",                    # tags
         list(record["senses"]),
-        stats,
+        {name: str(value) for name, value in stats.items() if value is not None},
     ]
+
+
+def build_alias_kanji_entry(alias, canonical):
+    """Point an old form to its canonical form in the kanji view."""
+    return [alias, "", "", "", [f"variant of {canonical}"], {}]
 
 
 def build_term_meta(record):
@@ -1982,10 +2043,10 @@ def build_kanji_meta(record):
 
 
 def build_alias_term_entry(alias, canonical):
-    """Build a term-only alias entry pointing an old form to its canonical form.
+    """Build a term alias entry pointing an old form to its canonical form.
 
     Used for compatibility characters Jiten does not serve (e.g. 髙 -> 高).
-    Contributes no native-kanji or frequency data.
+    Contributes no frequency data.
     """
     detail = {
         "type": "structured-content",
@@ -2004,13 +2065,13 @@ def build_alias_term_entry(alias, canonical):
 
 
 def build_banks(records, aliases=None, enrichment=None):
-    """Assemble the four Yomitan banks from normalized records + term aliases.
+    """Assemble the Yomitan banks of both editions from normalized records.
 
     Records are sorted deterministically by Unicode code point. Aliases (old
-    form -> canonical form) contribute only term-bank entries. `enrichment`
-    (optional) threads visual learning aids into the term entries only -- the
-    kanji/meta/frequency banks are untouched, so no percentage or totalWords
-    statistic can leak into them. Returns a dict with the four banks.
+    form -> canonical form) contribute one entry to the term bank and one to
+    the kanji bank, never a rank. `enrichment` (optional) threads visual
+    learning aids into the term entries only. Each edition packages the banks
+    its `bank_files` names. Returns a dict of banks.
     """
     aliases = aliases or {}
     ordered = sorted(records, key=lambda r: ord(r["character"]))
@@ -2032,15 +2093,18 @@ def build_banks(records, aliases=None, enrichment=None):
 
     for alias in sorted(aliases, key=ord):
         term_bank.append(build_alias_term_entry(alias, aliases[alias]))
+        kanji_bank.append(build_alias_kanji_entry(alias, aliases[alias]))
 
-    # Keep term bank ordered by code point including aliases.
+    # Keep both entry banks ordered by code point including aliases.
     term_bank.sort(key=lambda e: ord(e[0]))
+    kanji_bank.sort(key=lambda e: ord(e[0]))
 
     return {
         "term_bank": term_bank,
         "term_meta_bank": term_meta_bank,
         "kanji_bank": kanji_bank,
         "kanji_meta_bank": kanji_meta_bank,
+        "tag_bank": KANJI_STAT_TAGS,
     }
 
 
@@ -2049,10 +2113,13 @@ def build_banks(records, aliases=None, enrichment=None):
 TITLE = "Bee's Ultimate Kanji Dictionary"
 REPO = "bee-san/bees-ultimate-kanji-dictionary"
 ZIP_NAME = "bees-ultimate-kanji-dictionary.zip"
+KANJI_VIEW_TITLE = f"{TITLE} (Kanji view)"
+KANJI_VIEW_ZIP_NAME = "bees-ultimate-kanji-dictionary-kanji-view.zip"
 SOURCE_SNAPSHOT_NAME = "source-snapshot.zip"
 SOURCE_LOCK_NAME = "SOURCE-LOCK.json"
 RELEASE_ASSET_NAMES = (
     ZIP_NAME,
+    KANJI_VIEW_ZIP_NAME,
     "MANIFEST.json",
     "SHA256SUMS",
     JITEN_FREQUENCY_ASSET_NAME,
@@ -2420,8 +2487,9 @@ STYLES_CSS = """\
 }
 """
 
-# Rich term entries are the canonical character surface. Do not ship a native
-# kanji_bank that would replace them with Yomitan's fixed kanji renderer.
+# Rich term entries are the main ZIP's character surface. Do not ship a native
+# kanji_bank in it that would replace them with Yomitan's fixed kanji renderer;
+# that bank has a ZIP of its own, the kanji-view edition below.
 # Character ranks belong in kanji_meta_bank: metadata alone adds no native
 # card, and unlike term_meta_bank it cannot affect word-frequency averages.
 BANK_FILES = [
@@ -2435,17 +2503,57 @@ BANK_FILES = [
 TERM_BANK_ENTRY_LIMIT = 1_000
 
 
-def iter_bank_members(banks):
+@dataclass(frozen=True)
+class Edition:
+    """One released dictionary ZIP: its identity, updater index and banks."""
+
+    title: str
+    zip_name: str
+    index_path: str  # updater index in the repository; content.sha256 is beside it
+    description: str
+    bank_files: tuple
+    split_banks: frozenset  # banks split into TERM_BANK_ENTRY_LIMIT chunks
+
+
+MAIN_EDITION = Edition(
+    title=TITLE,
+    zip_name=ZIP_NAME,
+    index_path="dist/index.json",
+    description="Kanji dictionary from Jiten data with KANJIDIC2 fallback coverage.",
+    bank_files=tuple(BANK_FILES),
+    split_banks=frozenset({"term_bank"}),
+)
+
+# Native kanji data only: no term bank, so it never appears in term results, and
+# a title and updater of its own, so it never turns into the main dictionary.
+KANJI_VIEW_EDITION = Edition(
+    title=KANJI_VIEW_TITLE,
+    zip_name=KANJI_VIEW_ZIP_NAME,
+    index_path="dist/kanji-view/index.json",
+    description=(
+        "Kanji-view edition of Bee's Ultimate Kanji Dictionary, from Jiten data "
+        "with KANJIDIC2 fallback coverage."
+    ),
+    bank_files=(
+        ("tag_bank_1.json", "tag_bank"),
+        ("kanji_bank_1.json", "kanji_bank"),
+        ("kanji_meta_bank_1.json", "kanji_meta_bank"),
+    ),
+    split_banks=frozenset({"kanji_bank", "kanji_meta_bank"}),
+)
+
+
+def iter_bank_members(banks, edition=MAIN_EDITION):
     """Yield deterministic ``(archive_name, entries)`` bank members.
 
-    The rich structured term bank is split into sequential chunks. Other shipped
-    banks retain their existing single-file layout. A fresh call derives the
-    complete member list from the current entries, so rebuilding a smaller
-    dictionary cannot retain stale higher-numbered term banks.
+    The edition's large banks are split into sequential chunks; its others are
+    single files. A fresh call derives the complete member list from the current
+    entries, so rebuilding a smaller dictionary cannot retain stale
+    higher-numbered banks.
     """
-    for filename, key in BANK_FILES:
+    for filename, key in edition.bank_files:
         entries = banks[key]
-        if key != "term_bank":
+        if key not in edition.split_banks:
             yield filename, entries
             continue
         chunks = [
@@ -2453,7 +2561,7 @@ def iter_bank_members(banks):
             for start in range(0, len(entries), TERM_BANK_ENTRY_LIMIT)
         ] or [[]]
         for number, chunk in enumerate(chunks, 1):
-            yield f"term_bank_{number}.json", chunk
+            yield f"{key}_{number}.json", chunk
 
 
 def dump_json(obj):
@@ -2461,19 +2569,27 @@ def dump_json(obj):
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def build_index(revision):
+def _index_url(edition):
+    return f"https://raw.githubusercontent.com/{REPO}/main/{edition.index_path}"
+
+
+def _download_url(edition):
+    return f"https://github.com/{REPO}/releases/latest/download/{edition.zip_name}"
+
+
+def build_index(revision, edition=MAIN_EDITION):
     """Build the Yomitan index.json object with the frozen stable fields."""
     return {
-        "title": TITLE,
+        "title": edition.title,
         "format": 3,
         "revision": revision,
         "sequenced": False,
         "author": "bee-san",
         "isUpdatable": True,
-        "indexUrl": f"https://raw.githubusercontent.com/{REPO}/main/dist/index.json",
-        "downloadUrl": f"https://github.com/{REPO}/releases/latest/download/{ZIP_NAME}",
+        "indexUrl": _index_url(edition),
+        "downloadUrl": _download_url(edition),
         "url": f"https://github.com/{REPO}",
-        "description": "Kanji dictionary from Jiten data with KANJIDIC2 fallback coverage.",
+        "description": edition.description,
         "attribution": ATTRIBUTION,
         "sourceLanguage": "ja",
         "targetLanguage": "en",
@@ -2483,7 +2599,8 @@ def build_index(revision):
 
 def build_manifest(revision, content_hash, date, source_counts,
                    enrichment_counts, sitemap_size, code_revision,
-                   frequency_stats=None, source_snapshot=None):
+                   frequency_stats=None, source_snapshot=None,
+                   edition=MAIN_EDITION):
     """Build the machine-readable source/revision manifest (MANIFEST.json).
 
     Describes exactly how this canonical release was produced so an importer or
@@ -2496,6 +2613,9 @@ def build_manifest(revision, content_hash, date, source_counts,
 
     Every field is derived deterministically from the build inputs, so bundling
     it inside the ZIP does not disturb reproducible rebuilds.
+
+    The kanji-view edition ships nothing from KanjiVG, so its manifest names
+    neither that source nor the learning aids built from it.
     """
     sc = source_counts or {}
     ec = enrichment_counts or {}
@@ -2577,13 +2697,13 @@ def build_manifest(revision, content_hash, date, source_counts,
             "fileCount": snapshot.get("fileCount", 0),
             "role": "exact dated inputs sufficient for an offline rebuild",
         }
-    return {
-        "title": TITLE,
+    manifest = {
+        "title": edition.title,
         "revision": revision,
         "contentHash": content_hash,
         "buildDate": date,
-        "downloadUrl": f"https://github.com/{REPO}/releases/latest/download/{ZIP_NAME}",
-        "indexUrl": f"https://raw.githubusercontent.com/{REPO}/main/dist/index.json",
+        "downloadUrl": _download_url(edition),
+        "indexUrl": _index_url(edition),
         "url": f"https://github.com/{REPO}",
         "codeRevision": code_revision,
         "sources": sources,
@@ -2604,10 +2724,18 @@ def build_manifest(revision, content_hash, date, source_counts,
             "Generator code: MIT",
         ],
     }
+    if edition is KANJI_VIEW_EDITION:
+        del sources["kanjivg"]
+        del manifest["enrichment"]
+        manifest["licences"] = [
+            line for line in manifest["licences"] if "KanjiVG" not in line
+        ]
+    return manifest
 
 
 def content_hash(banks, assets=None, source_counts=None,
-                 enrichment_counts=None, sitemap_size=0, frequency_stats=None):
+                 enrichment_counts=None, sitemap_size=0, frequency_stats=None,
+                 edition=MAIN_EDITION):
     """SHA-256 over all revision-independent package content.
 
     The revision and generated manifest fields are excluded, but banks, assets,
@@ -2621,10 +2749,10 @@ def content_hash(banks, assets=None, source_counts=None,
     material = {
         "banks": {
             filename: entries
-            for filename, entries in iter_bank_members(banks)
+            for filename, entries in iter_bank_members(banks, edition)
         },
         "package": {
-            "index": build_index(""),
+            "index": build_index("", edition),
             "manifest": build_manifest(
                 revision="",
                 content_hash="",
@@ -2634,8 +2762,9 @@ def content_hash(banks, assets=None, source_counts=None,
                 sitemap_size=sitemap_size,
                 code_revision="",
                 frequency_stats=hash_frequency_stats,
+                edition=edition,
             ),
-            "styles.css": STYLES_CSS,
+            "styles.css": STYLES_CSS if edition is MAIN_EDITION else None,
             "LICENSE-data.txt": LICENSE_DATA_TEXT,
             "LICENSE-kanjivg.txt": LICENSE_KANJIVG_TEXT if (
                 assets and any(str(p).lower().endswith(".svg") for p in assets)
@@ -2829,25 +2958,26 @@ def build_source_snapshot(*, date, consumed_sources):
     return buf.getvalue(), lock
 
 
-def build_zip(banks, revision, assets=None, manifest=None):
+def build_zip(banks, revision, assets=None, manifest=None, edition=MAIN_EDITION):
     """Build a deterministic Yomitan ZIP (bytes) with all members at the root.
 
     `assets` is an optional {path: text} map of extra bundled files (e.g.
     sanitized KanjiVG SVGs under kanjivg/). `manifest` is an optional
     source/revision manifest dict (see build_manifest) bundled as MANIFEST.json
-    so provenance travels inside the package. styles.css is always bundled; the
-    KanjiVG licence notice is bundled only when KanjiVG-derived assets ship, to
+    so provenance travels inside the package. styles.css styles the rich card, so
+    it is bundled with the main edition only; the KanjiVG licence notice is bundled only when KanjiVG-derived assets ship, to
     honour the share-alike obligation for exactly what is redistributed. Member
     order, timestamps, and permissions are fixed so two builds from identical
     inputs are byte-identical regardless of dict insertion order.
     """
     assets = assets or {}
-    members = [("index.json", dump_json(build_index(revision)))]
+    members = [("index.json", dump_json(build_index(revision, edition)))]
     if manifest is not None:
         members.append(("MANIFEST.json", dump_json(manifest)))
-    for filename, entries in iter_bank_members(banks):
+    for filename, entries in iter_bank_members(banks, edition):
         members.append((filename, dump_json(entries)))
-    members.append(("styles.css", STYLES_CSS))
+    if edition is MAIN_EDITION:
+        members.append(("styles.css", STYLES_CSS))
     members.append(("LICENSE-data.txt", LICENSE_DATA_TEXT))
     if any(str(path).lower().endswith(".svg") for path in assets):
         members.append(("LICENSE-kanjivg.txt", LICENSE_KANJIVG_TEXT))
@@ -2863,6 +2993,37 @@ def build_zip(banks, revision, assets=None, manifest=None):
     return buf.getvalue()
 
 
+def _bind_zip(zip_path, code_revision, revision):
+    """Rewrite one release ZIP's provenance; return its (zip, manifest) bytes."""
+    with zipfile.ZipFile(zip_path) as source:
+        infos = source.infolist()
+        names = [info.filename for info in infos]
+        if names.count("MANIFEST.json") != 1 or names.count("index.json") != 1:
+            raise ValueError("release ZIP must contain exactly one manifest and index")
+        members = [(info.filename, source.read(info)) for info in infos]
+
+    manifest = json.loads(dict(members)["MANIFEST.json"])
+    manifest["codeRevision"] = code_revision
+    if revision is not None:
+        manifest["revision"] = revision
+    manifest_bytes = dump_json(manifest).encode("utf-8")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as target:
+        for name, data in members:
+            if name == "MANIFEST.json":
+                data = manifest_bytes
+            elif name == "index.json" and revision is not None:
+                index = json.loads(data)
+                index["revision"] = revision
+                data = dump_json(index).encode("utf-8")
+            info, data = _zip_member(name, data)
+            target.writestr(info, data)
+    zip_bytes = buf.getvalue()
+    zip_path.write_bytes(zip_bytes)
+    return zip_bytes, manifest_bytes
+
+
 def bind_release_artifacts_to_code_revision(out_dir, code_revision, revision=None):
     """Rebind built release artifacts to the commit that will own their tag.
 
@@ -2871,52 +3032,25 @@ def bind_release_artifacts_to_code_revision(out_dir, code_revision, revision=Non
     the revision-independent provenance field after the updater commit avoids
     publishing a manifest that points at its parent. ZIP metadata and member
     order stay deterministic, the standalone manifest stays byte-identical to
-    the bundled copy, and SHA256SUMS is regenerated for the changed bytes.
+    the main ZIP's bundled copy, and SHA256SUMS is regenerated for the changed
+    bytes.
     """
     if not re.fullmatch(r"[0-9a-f]{40}", code_revision):
         raise ValueError("code_revision must be a full 40-character git object ID")
+    if revision is not None and not re.fullmatch(
+        r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?", revision
+    ):
+        raise ValueError("revision must be a versioned YYYY.MM.DD release revision")
 
     out_dir = pathlib.Path(out_dir)
-    zip_path = out_dir / ZIP_NAME
-    manifest_path = out_dir / "MANIFEST.json"
-    checksum_path = out_dir / "SHA256SUMS"
-
-    with zipfile.ZipFile(zip_path) as source:
-        infos = source.infolist()
-        names = [info.filename for info in infos]
-        if names.count("MANIFEST.json") != 1 or names.count("index.json") != 1:
-            raise ValueError("release ZIP must contain exactly one manifest and index")
-        members = [(info.filename, source.read(info)) for info in infos]
-
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["codeRevision"] = code_revision
-    if revision is not None:
-        if not re.fullmatch(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?", revision):
-            raise ValueError("revision must be a versioned YYYY.MM.DD release revision")
-        manifest["revision"] = revision
-    manifest_bytes = dump_json(manifest).encode("utf-8")
-    replaced = False
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as target:
-        for name, data in members:
-            if name == "MANIFEST.json":
-                data = manifest_bytes
-                replaced = True
-            elif name == "index.json" and revision is not None:
-                index = json.loads(data)
-                index["revision"] = revision
-                data = dump_json(index).encode("utf-8")
-            info, data = _zip_member(name, data)
-            target.writestr(info, data)
-    if not replaced:
-        raise ValueError("release ZIP does not contain MANIFEST.json")
-
-    zip_bytes = buf.getvalue()
-    zip_path.write_bytes(zip_bytes)
-    manifest_path.write_bytes(manifest_bytes)
+    zip_bytes, manifest_bytes = _bind_zip(out_dir / ZIP_NAME, code_revision, revision)
+    kanji_view_bytes, _ = _bind_zip(
+        out_dir / KANJI_VIEW_ZIP_NAME, code_revision, revision
+    )
+    (out_dir / "MANIFEST.json").write_bytes(manifest_bytes)
     checksum_lines = [
         f"{hashlib.sha256(zip_bytes).hexdigest()}  {ZIP_NAME}",
+        f"{hashlib.sha256(kanji_view_bytes).hexdigest()}  {KANJI_VIEW_ZIP_NAME}",
         f"{hashlib.sha256(manifest_bytes).hexdigest()}  MANIFEST.json",
     ]
     for asset_name in (
@@ -2934,7 +3068,9 @@ def bind_release_artifacts_to_code_revision(out_dir, code_revision, revision=Non
         checksum_lines.append(
             f"{digest.hexdigest()}  {asset_name}"
         )
-    checksum_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+    (out_dir / "SHA256SUMS").write_text(
+        "\n".join(checksum_lines) + "\n", encoding="utf-8"
+    )
 
 
 # --- Daily acquisition with a resumable per-character cache ------------------
@@ -3681,19 +3817,21 @@ def run_build(characters, cache_dir, date, aliases=None, fetcher=fetch_kanji,
         "families": len(enrichment["families"]),
         "assets": kanjivg_asset_count,
     }
-    chash = content_hash(
-        banks,
-        enrichment.get("assets"),
-        source_counts=source_counts,
-        enrichment_counts=enrichment_counts,
-        sitemap_size=len(characters),
-        frequency_stats=frequency_stats,
-    )
+    hash_inputs = {
+        "source_counts": source_counts,
+        "enrichment_counts": enrichment_counts,
+        "sitemap_size": len(characters),
+        "frequency_stats": frequency_stats,
+    }
+    chash = content_hash(banks, enrichment.get("assets"), **hash_inputs)
     return {
         "records": records,
         "banks": banks,
         "enrichment": enrichment,
         "content_hash": chash,
+        "kanji_view_content_hash": content_hash(
+            banks, edition=KANJI_VIEW_EDITION, **hash_inputs
+        ),
         "source_counts": source_counts,
         "enrichment_counts": enrichment_counts,
         "frequency_stats": frequency_stats,
@@ -3728,6 +3866,10 @@ def decide_revision(content_hash, previous_hash, date, previous_revision):
             return f"{base}.{int(parts[3]) + 1}"
         return f"{base}.1"
     return base
+
+
+def _revision_key(revision):
+    return [int(part) for part in revision.split(".")]
 
 
 def _load_previous(dist_index_path):
@@ -3871,8 +4013,21 @@ def main(argv=None):
             f"{float(fs.get('rankWeightCoverage', 0.0)):.1%} rank-weight coverage"
         )
 
-    prev_rev, prev_hash = _load_previous(dist_dir / "index.json")
-    revision = decide_revision(result["content_hash"], prev_hash, date, prev_rev)
+    # Both editions share one release and one revision: a change to either
+    # publishes both.
+    editions = [
+        (MAIN_EDITION, dist_dir / "index.json", result["content_hash"]),
+        (KANJI_VIEW_EDITION, dist_dir / "kanji-view" / "index.json",
+         result["kanji_view_content_hash"]),
+    ]
+    decisions = [
+        decide_revision(edition_hash, prev_hash, date, prev_rev)
+        for _, index_path, edition_hash in editions
+        for prev_rev, prev_hash in [_load_previous(index_path)]
+    ]
+    revision = max(
+        (r for r in decisions if r is not None), key=_revision_key, default=None
+    )
     if revision is None:
         print("[build] content unchanged; nothing to publish")
         return 0
@@ -3901,21 +4056,30 @@ def main(argv=None):
             "fileCount": len(source_lock["files"]),
         }
 
-    manifest = build_manifest(
-        revision=revision,
-        content_hash=result["content_hash"],
-        date=date,
-        source_counts=sc,
-        enrichment_counts=result["enrichment_counts"],
-        sitemap_size=len(characters),
-        code_revision=_code_revision(),
-        frequency_stats=result.get("frequency_stats") or None,
-        source_snapshot=source_snapshot_meta,
+    manifest, kanji_view_manifest = (
+        build_manifest(
+            revision=revision,
+            content_hash=edition_hash,
+            date=date,
+            source_counts=sc,
+            enrichment_counts=result["enrichment_counts"],
+            sitemap_size=len(characters),
+            code_revision=_code_revision(),
+            frequency_stats=result.get("frequency_stats") or None,
+            source_snapshot=source_snapshot_meta,
+            edition=edition,
+        )
+        for edition, _, edition_hash in editions
     )
 
     zip_bytes = build_zip(result["banks"], revision, enr.get("assets"), manifest=manifest)
     zip_path = out_dir / ZIP_NAME
     zip_path.write_bytes(zip_bytes)
+    kanji_view_bytes = build_zip(
+        result["banks"], revision, manifest=kanji_view_manifest, edition=KANJI_VIEW_EDITION
+    )
+    kanji_view_path = out_dir / KANJI_VIEW_ZIP_NAME
+    kanji_view_path.write_bytes(kanji_view_bytes)
 
     # Emit the manifest as a standalone release asset too, byte-identical to the
     # bundled MANIFEST.json member, so its SHA256SUMS line verifies either copy.
@@ -3942,6 +4106,7 @@ def main(argv=None):
     digest = hashlib.sha256(zip_bytes).hexdigest()
     checksum_lines = [
         f"{digest}  {ZIP_NAME}",
+        f"{hashlib.sha256(kanji_view_bytes).hexdigest()}  {KANJI_VIEW_ZIP_NAME}",
         f"{manifest_digest}  MANIFEST.json",
         f"{frequency_digest}  {JITEN_FREQUENCY_ASSET_NAME}",
         *extra_checksum_lines,
@@ -3950,17 +4115,21 @@ def main(argv=None):
         "\n".join(checksum_lines) + "\n", encoding="utf-8"
     )
 
-    (dist_dir / "index.json").write_text(
-        dump_json(build_index(revision)) + "\n", encoding="utf-8"
-    )
-    (dist_dir / "content.sha256").write_text(result["content_hash"] + "\n", encoding="utf-8")
+    for edition, index_path, edition_hash in editions:
+        index_path.parent.mkdir(parents=True, exist_ok=True)
+        index_path.write_text(
+            dump_json(build_index(revision, edition)) + "\n", encoding="utf-8"
+        )
+        index_path.with_name("content.sha256").write_text(
+            edition_hash + "\n", encoding="utf-8"
+        )
 
     # Validate the built banks against the official schemas via Node.
     script = _pl.Path(__file__).resolve().parent.parent / "scripts" / "validate_yomitan.mjs"
     if script.exists():
-        rc = subprocess.call(["node", str(script), str(zip_path)])
-        if rc != 0:
-            raise SystemExit("Yomitan schema validation failed")
+        for command in ([str(zip_path)], ["--kanji-view", str(kanji_view_path)]):
+            if subprocess.call(["node", str(script), *command]) != 0:
+                raise SystemExit("Yomitan schema validation failed")
 
     print(f"[build] revision={revision} zip={zip_path} sha256={digest}")
     return 0

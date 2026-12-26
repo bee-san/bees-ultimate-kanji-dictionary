@@ -18,6 +18,7 @@ def _banks(term_count):
         "term_meta_bank": [],
         "kanji_bank": [],
         "kanji_meta_bank": [],
+        "tag_bank": [],
     }
 
 

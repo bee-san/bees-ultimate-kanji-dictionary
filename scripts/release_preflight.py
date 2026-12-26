@@ -19,6 +19,7 @@ import urllib.request
 MAX_API_BYTES = 8 * 1024 * 1024
 EXPECTED_ASSETS = {
     "bees-ultimate-kanji-dictionary.zip",
+    "bees-ultimate-kanji-dictionary-kanji-view.zip",
     "MANIFEST.json",
     "SHA256SUMS",
     "jiten-global-frequency.csv",
@@ -178,7 +179,10 @@ def _safe_recovery(release_state, current_sha):
     changed = set(
         _run("git", "diff-tree", "--no-commit-id", "--name-only", "-r", commit).splitlines()
     )
-    return changed == {"dist/index.json", "dist/content.sha256"}
+    # Both indexes carry the new revision; an edition's content may be unchanged.
+    indexes = {"dist/index.json", "dist/kanji-view/index.json"}
+    contents = {"dist/content.sha256", "dist/kanji-view/content.sha256"}
+    return indexes <= changed <= indexes | contents
 
 
 def write_outputs(path, values):

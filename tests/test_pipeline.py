@@ -21,7 +21,7 @@ def offline_fetcher(char):
 def test_run_build_produces_banks_zip_and_hash(tmp_path):
     res = bk.run_build(CHARS, tmp_path, "2026-08-16", {"髙": "高"}, offline_fetcher)
     assert set(res["banks"]) == {
-        "term_bank", "term_meta_bank", "kanji_bank", "kanji_meta_bank"
+        "term_bank", "term_meta_bank", "kanji_bank", "kanji_meta_bank", "tag_bank"
     }
     assert isinstance(res["zip_bytes"], bytes) and res["zip_bytes"]
     assert len(res["content_hash"]) == 64

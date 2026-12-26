@@ -62,11 +62,10 @@ def test_build_banks_sorted_by_codepoint_and_shapes():
     assert "髙" in expressions
     # deterministic order: sorted by Unicode code point
     assert expressions == sorted(expressions, key=ord)
-    # kanji bank excludes the alias (no native entry invented)
-    kanji_chars = [e[0] for e in banks["kanji_bank"]]
-    assert "髙" not in kanji_chars
-    for c in CHARS:
-        assert c in kanji_chars
+    # the kanji view's bank has the same characters, in the same order
+    assert [e[0] for e in banks["kanji_bank"]] == expressions
+    # no rank is invented for the alias
+    assert "髙" not in [e[0] for e in banks["kanji_meta_bank"]]
 
 
 def test_top1000_quality_floor():
@@ -89,7 +88,10 @@ def test_no_junk_anywhere_in_output():
     assert "total_words" not in blob
     # Entry counts are not rendered as Frequency weight without a bulk rank join.
     assert "reading-distribution/" not in blob
-    assert "Frequency weight" not in blob
+    # (The tag bank only names the stat for the kanji view.)
+    assert "Frequency weight" not in json.dumps(
+        {key: bank for key, bank in banks.items() if key != "tag_bank"}, ensure_ascii=False
+    )
     # Junk *tokens* are rejected at cleaning time; the fixtures contain no
     # standalone 'missing'/'???' entries, so none appear here. (Real glosses
     # elsewhere may legitimately contain the English word 'missing' or a '%'

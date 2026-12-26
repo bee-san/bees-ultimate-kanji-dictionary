@@ -7,8 +7,39 @@ A self-updating Yomitan kanji dictionary built from
 [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) fallback
 coverage and [KanjiVG](https://kanjivg.tagaini.net/) learning aids.
 
-**Download the canonical ZIP:**
-[bees-ultimate-kanji-dictionary.zip](https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest/download/bees-ultimate-kanji-dictionary.zip)
+## Which one do I download?
+
+- **[Main dictionary](https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest/download/bees-ultimate-kanji-dictionary.zip)**
+  (`bees-ultimate-kanji-dictionary.zip`): the full card with the pie, furigana
+  examples and stroke order, shown with your word results. Most people want this
+  one.
+- **[Kanji view](https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest/download/bees-ultimate-kanji-dictionary-kanji-view.zip)**
+  (`bees-ultimate-kanji-dictionary-kanji-view.zip`): a plain table that opens
+  when you click a kanji, and never shows up among your word results.
+
+You can install both. They update separately.
+
+| Main dictionary (場) | Kanji view (場) |
+| :---: | :---: |
+| ![The main dictionary's card for 場 in official Yomitan at 380px: keyword, reading chips, a Frequency weight pie with ば 61% and じょう 39%, and six common words with furigana and meanings.](docs/images/real-yomitan/ba-main-light.png) | ![The kanji view of 場 in official Yomitan at 380px: a table with the meanings location and place, the readings ジョウ, チョウ and ば, frequency rank, grade, JLPT level and strokes, and below it the frequency weight and six common words as text.](docs/images/real-yomitan/ba-kanji-view-light.png) |
+
+Yomitan and Hachidori draw the kanji view themselves, as a fixed table. It has the
+meanings, readings, frequency rank, grade, JLPT level and stroke count, plus the
+frequency weight and common words as text. It can't show the pie, furigana, the
+meanings of the common words, or this dictionary's stroke-order diagrams and
+phonetic families. Those are only in the main dictionary.
+
+**Turn on the kanji view in Yomitan:** import the ZIP under **Settings →
+Dictionaries**. Then look up a word and click a kanji in its headword.
+
+**Turn on the kanji view in Hachidori:** import the ZIP under **Settings →
+Dictionaries → Add**. Then look up a word and click a kanji in its headword. If
+you see the main dictionary's card instead, go to **Settings → Design →
+Definitions → Clicked-kanji dictionary** and choose
+*Bee's Ultimate Kanji Dictionary (Kanji view)*. To send kanji to a deck of their
+own, turn on **Use for kanji** in an Anki Template.
+
+![The kanji view of 場 in Hachidori: readings, meanings and an open Details list with common words, frequency rank and frequency weight.](docs/images/hachidori/ba-kanji-view-light.png)
 
 ## Screenshots
 
@@ -33,7 +64,8 @@ examples:
 ## Install
 
 1. **Download** `bees-ultimate-kanji-dictionary.zip` from the
-   [latest release](https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest).
+   [latest release](https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest)
+   (or the kanji view, see [above](#which-one-do-i-download)).
 2. In Yomitan open **Settings → Dictionaries → Import** and select the ZIP.
 3. Hover a kanji; use Yomitan's dictionary update check to pull newer revisions.
 
@@ -45,8 +77,8 @@ examples:
 - A compact **Frequency weight** pie with fit-checked reading labels inside its
   slices and a visible percentage legend. Labels that cannot fit legibly remain
   available in the legend. The build joins Jiten's downloadable Global
-  `Word,Form,Rank` CSV to Jiten's kanji-reading groups locally, so the daily
-  release needs no per-word API crawl.
+  `Word,Form,Rank` CSV to Jiten's kanji-reading groups locally, so a release
+  needs no per-word API crawl.
 - **KANJIDIC2 fallback** for every character Jiten does not serve (English
   meanings, on/kun readings, stroke count, grade/JLPT), with no invented
   examples, ranks, or reading share.
@@ -56,7 +88,7 @@ examples:
   screen-reader friendly.
 - Android-friendly term-bank sharding, with at most 1,000 ordered entries in
   each `term_bank_N.json`, so constrained imports can advance bank by bank.
-- One self-updating canonical ZIP — no editions to choose between.
+- A separate, self-updating ZIP for the kanji view of Yomitan and Hachidori.
 
 ## Updating
 
@@ -67,8 +99,17 @@ https://raw.githubusercontent.com/bee-san/bees-ultimate-kanji-dictionary/main/di
 https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest/download/bees-ultimate-kanji-dictionary.zip
 ```
 
+The kanji view has an index and a ZIP of its own, so neither dictionary ever
+turns into the other:
+
+```
+https://raw.githubusercontent.com/bee-san/bees-ultimate-kanji-dictionary/main/dist/kanji-view/index.json
+https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest/download/bees-ultimate-kanji-dictionary-kanji-view.zip
+```
+
 Yomitan reads the updater index on demand, sees a newer `revision`, and
-re-downloads the canonical ZIP without disturbing your other dictionaries.
+re-downloads that ZIP without disturbing your other dictionaries. Both are
+released together.
 
 ## Limitations and data semantics
 
@@ -78,19 +119,18 @@ re-downloads the canonical ZIP without disturbing your other dictionaries.
   vocabulary, and the Frequency weight pie) is what you see when you scan/hover
   or search the character, the ordinary lookup path. It is not a general JMdict
   vocabulary dictionary.
-- **One canonical surface, no native kanji card.** The package deliberately
-  ships no native `kanji_bank`. Yomitan's separate "view kanji" drilldown (the
-  `type=kanji` link) routes only to Yomitan's built-in flat kanji renderer,
-  which dictionary CSS cannot style and which would hide the Frequency weight
-  pie chart. With no kanji dictionary shipped, that secondary drilldown simply
-  reports "no results"; the full rich card is always delivered through the
-  ordinary term lookup instead.
+- **The main ZIP has no native kanji card.** It deliberately ships no
+  `kanji_bank`: Yomitan's kanji view is a fixed table that can't show the
+  Frequency weight pie. If you want that view, install the
+  [kanji view](#which-one-do-i-download) as well or instead.
+- **Old forms in the kanji view only name the modern form.** 髙 says "variant of
+  高" and has no readings or rank of its own.
 - **Character ranks stay separate from word frequencies.** Ranks ship in
   `kanji_meta_bank`, so a word spelled with one kanji keeps its own word rank
   and word-frequency average. The rich kanji card still shows its **Rank** badge.
 - **No audio and no pitch accent.**
-- **Source freshness is once per UTC day.** Jiten's kanji data and bulk Global
-  frequency CSV, KANJIDIC2, and KanjiVG are fetched at most once daily; a release
+- **Sources are read once a month.** The release workflow fetches Jiten's kanji
+  data and bulk Global frequency CSV, KANJIDIC2, and KanjiVG on the 1st; a release
   appears only when normalized content changes.
 - **KANJIDIC2 fallback entries are plain** (meanings, on/kun, stroke count,
   grade/JLPT) with no examples, no frequency rank, and no Frequency weight pie.
@@ -131,7 +171,8 @@ python -m pytest -q
 ```
 
 Optional: `node scripts/validate_yomitan.mjs build/bees-ultimate-kanji-dictionary.zip`
-validates the ZIP against the pinned official Yomitan schemas.
+validates the main ZIP against the pinned official Yomitan schemas. Add
+`--kanji-view` before the path for the kanji view's ZIP.
 
 ## Licences
 
@@ -156,6 +197,7 @@ CC BY-SA 3.0; the bundled SVGs are sanitized adaptations under the same
 share-alike licence.
 
 Both notices (`LICENSE-data.txt` and `LICENSE-kanjivg.txt`) are bundled inside
-every release ZIP alongside the data.
+the main ZIP alongside the data. The kanji view uses nothing from KanjiVG, so it
+bundles `LICENSE-data.txt` only.
 
 based on https://skerritt.blog/the-best-noob-kanji-dictionary/ 

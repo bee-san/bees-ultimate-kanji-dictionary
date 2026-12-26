@@ -312,6 +312,10 @@ def _emit_release(out_dir, revision, banks, manifest):
     the standalone manifest and pinned Global CSV, then checksum every asset."""
     zip_bytes = bk.build_zip(banks, revision, manifest=manifest)
     (out_dir / bk.ZIP_NAME).write_bytes(zip_bytes)
+    view_bytes = bk.build_zip(
+        banks, revision, manifest=manifest, edition=bk.KANJI_VIEW_EDITION
+    )
+    (out_dir / bk.KANJI_VIEW_ZIP_NAME).write_bytes(view_bytes)
     manifest_text = bk.dump_json(manifest)
     (out_dir / "MANIFEST.json").write_text(manifest_text, encoding="utf-8")
     frequency_bytes = b"Word,Form,Rank\n\xe7\x94\xb2,\xe3\x81\x93\xe3\x81\x86,100\n"
@@ -331,6 +335,7 @@ def _emit_release(out_dir, revision, banks, manifest):
     lock_digest = hashlib.sha256(lock_bytes).hexdigest()
     (out_dir / "SHA256SUMS").write_text(
         f"{zip_digest}  {bk.ZIP_NAME}\n"
+        f"{hashlib.sha256(view_bytes).hexdigest()}  {bk.KANJI_VIEW_ZIP_NAME}\n"
         f"{man_digest}  MANIFEST.json\n"
         f"{frequency_digest}  {bk.JITEN_FREQUENCY_ASSET_NAME}\n"
         f"{source_digest}  {bk.SOURCE_SNAPSHOT_NAME}\n"
@@ -385,8 +390,20 @@ def test_release_artifacts_can_be_bound_to_the_final_tag_commit(tmp_path):
     assert bundled_index["revision"] == "2026.08.16.3"
     assert standalone == bundled
     assert (tmp_path / bk.ZIP_NAME).read_bytes() != first
+    with zipfile.ZipFile(tmp_path / bk.KANJI_VIEW_ZIP_NAME) as zf:
+        view_manifest = json.loads(zf.read("MANIFEST.json"))
+        view_index = json.loads(zf.read("index.json"))
+    assert view_manifest["codeRevision"] == final_commit
+    assert view_manifest["revision"] == view_index["revision"] == "2026.08.16.3"
+    assert view_index["title"] == bk.KANJI_VIEW_TITLE
 
     lines = (tmp_path / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    assert [line.split("  ", 1)[1] for line in lines] == [
+        name for name in (
+            bk.ZIP_NAME, bk.KANJI_VIEW_ZIP_NAME, "MANIFEST.json",
+            bk.JITEN_FREQUENCY_ASSET_NAME, bk.SOURCE_SNAPSHOT_NAME, bk.SOURCE_LOCK_NAME,
+        )
+    ]
     for line in lines:
         digest, name = line.split("  ", 1)
         actual = hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()

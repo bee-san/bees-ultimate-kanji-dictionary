@@ -5,6 +5,8 @@ import re
 
 import pytest
 
+import bees_kanji as bk
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = ROOT / ".github/workflows/release.yml"
 
@@ -117,16 +119,21 @@ def test_one_resolved_date_drives_every_cache_and_build_invocation():
     assert workflow.count('--revision "$CANDIDATE_REVISION"') == 4
 
 
-def test_release_retains_every_exact_source_and_checksums_six_assets():
+def test_release_retains_every_exact_source_and_checksums_every_asset():
     workflow = _workflow()
     expected = (
         "MANIFEST.json SHA256SUMS SOURCE-LOCK.json "
+        "bees-ultimate-kanji-dictionary-kanji-view.zip "
         "bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv "
         "source-snapshot.zip"
     )
-    assert expected in workflow
+    assert workflow.count(f'"{expected}"') == 4
+    assert workflow.count(f"for asset in {expected}; do") == 4
+    assert _preflight_module().EXPECTED_ASSETS == set(expected.split())
+    assert set(bk.RELEASE_ASSET_NAMES) == set(expected.split())
     for name in (
         "bees-ultimate-kanji-dictionary.zip",
+        "bees-ultimate-kanji-dictionary-kanji-view.zip",
         "MANIFEST.json",
         "SHA256SUMS",
         "jiten-global-frequency.csv",
@@ -160,6 +167,11 @@ def test_production_shaped_final_zip_is_validated_after_rebinding():
     upload = workflow.index("actions/upload-artifact@")
     assert bind < validate < upload
     assert "node scripts/validate_yomitan.mjs build/bees-ultimate-kanji-dictionary.zip" in workflow
+    assert re.search(
+        r"node scripts/validate_yomitan\.mjs --kanji-view \\\n"
+        r"\s+build/bees-ultimate-kanji-dictionary-kanji-view\.zip",
+        workflow,
+    )
     assert "sha256sum -c SHA256SUMS" in workflow
     assert 'package.read("MANIFEST.json") == manifest_bytes' in workflow
 
@@ -217,13 +229,38 @@ def test_post_publication_failure_has_exact_safe_recovery_or_fresh_fix_forward()
     script = (ROOT / "scripts/release_preflight.py").read_text(encoding="utf-8")
     assert "_safe_recovery" in script
     assert "parents[1] != current_sha" in script
-    assert '{"dist/index.json", "dist/content.sha256"}' in script
     assert "release/updater divergence requires a fresh monotonic revision" in script
     recovery = workflow[workflow.index("  recover_updater:"):workflow.index("  verify_no_change:")]
     assert "sha256sum -c SHA256SUMS" in recovery
     assert "releases/latest/download/$asset" in recovery
     assert ".digest" in recovery
     assert '"$recovery_commit:refs/heads/main"' in recovery
+
+
+def test_updater_commit_covers_both_editions_and_nothing_else(monkeypatch):
+    module = _preflight_module()
+    main = ["dist/index.json", "dist/content.sha256"]
+    view = ["dist/kanji-view/index.json", "dist/kanji-view/content.sha256"]
+    workflow = _workflow()
+    assert workflow.count(
+        "git add dist/index.json dist/content.sha256 \\\n"
+        "            dist/kanji-view/index.json dist/kanji-view/content.sha256"
+    ) == 2
+
+    def safe(changed):
+        monkeypatch.setattr(
+            module, "_run",
+            lambda *args: "commit parent" if "rev-list" in args else "\n".join(changed),
+        )
+        return module._safe_recovery({"commit": "commit"}, "parent")
+
+    assert safe(main + view)
+    # An edition whose content did not change keeps its content.sha256.
+    assert safe([main[0], *view])
+    assert safe([*main, view[0]])
+    assert not safe(main)
+    assert not safe(view)
+    assert not safe([*main, *view, "src/bees_kanji.py"])
 
 
 def test_no_change_path_reverifies_release_tag_manifest_checksums_and_latest_bytes():
@@ -237,3 +274,4 @@ def test_no_change_path_reverifies_release_tag_manifest_checksums_and_latest_byt
     assert ".digest" in no_change
     assert 'manifest["codeRevision"] == commit' in no_change
     assert 'manifest["contentHash"] == pathlib.Path("dist/content.sha256")' in no_change
+    assert 'view["contentHash"] == pathlib.Path("dist/kanji-view/content.sha256")' in no_change

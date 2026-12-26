@@ -115,7 +115,8 @@ jobs:
           rm -rf build replay-build replay-dist replay-source baseline-dist candidate
           cp -a dist baseline-dist
           if [ "$FORCE_FRESH" = "true" ]; then
-            rm -f dist/content.sha256 baseline-dist/content.sha256
+            rm -f dist/content.sha256 baseline-dist/content.sha256 \
+              dist/kanji-view/content.sha256 baseline-dist/kanji-view/content.sha256
           fi
           .venv/bin/python -m bees_kanji \
             --cache cache \
@@ -163,12 +164,12 @@ jobs:
             --revision "$CANDIDATE_REVISION" \
             --offline
           for asset in \
-            bees-ultimate-kanji-dictionary.zip MANIFEST.json SHA256SUMS \
+            bees-ultimate-kanji-dictionary.zip \
+            bees-ultimate-kanji-dictionary-kanji-view.zip MANIFEST.json SHA256SUMS \
             jiten-global-frequency.csv source-snapshot.zip SOURCE-LOCK.json; do
             cmp "build/$asset" "replay-build/$asset"
           done
-          cmp dist/index.json replay-dist/index.json
-          cmp dist/content.sha256 replay-dist/content.sha256
+          diff -r dist replay-dist
 
       - name: Prepare deterministic updater commit
         if: steps.build.outputs.changed == 'true'
@@ -179,7 +180,8 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config user.name "Bee release bot"
           git config user.email "release-bot@users.noreply.github.com"
-          git add dist/index.json dist/content.sha256
+          git add dist/index.json dist/content.sha256 \
+            dist/kanji-view/index.json dist/kanji-view/content.sha256
           test -n "$(git diff --cached --name-only)"
           export GIT_AUTHOR_DATE="${BUILD_DATE}T00:00:00Z"
           export GIT_COMMITTER_DATE="${BUILD_DATE}T00:00:00Z"
@@ -196,12 +198,12 @@ jobs:
           .venv/bin/python -c 'import os; from bees_kanji import bind_release_artifacts_to_code_revision as bind; bind("build", os.environ["FINAL_COMMIT"], os.environ["CANDIDATE_REVISION"])'
           .venv/bin/python -c 'import os; from bees_kanji import bind_release_artifacts_to_code_revision as bind; bind("replay-build", os.environ["FINAL_COMMIT"], os.environ["CANDIDATE_REVISION"])'
           for asset in \
-            bees-ultimate-kanji-dictionary.zip MANIFEST.json SHA256SUMS \
+            bees-ultimate-kanji-dictionary.zip \
+            bees-ultimate-kanji-dictionary-kanji-view.zip MANIFEST.json SHA256SUMS \
             jiten-global-frequency.csv source-snapshot.zip SOURCE-LOCK.json; do
             cmp "build/$asset" "replay-build/$asset"
           done
-          cmp dist/index.json replay-dist/index.json
-          cmp dist/content.sha256 replay-dist/content.sha256
+          diff -r dist replay-dist
 
       - name: Validate exact final publishable bytes
         if: steps.build.outputs.changed == 'true'
@@ -211,13 +213,17 @@ jobs:
         run: |
           (cd build && sha256sum -c SHA256SUMS)
           node scripts/validate_yomitan.mjs build/bees-ultimate-kanji-dictionary.zip
+          node scripts/validate_yomitan.mjs --kanji-view \
+            build/bees-ultimate-kanji-dictionary-kanji-view.zip
           .venv/bin/python scripts/verify_source_snapshot.py \
             build/source-snapshot.zip build/SOURCE-LOCK.json verified-source
           .venv/bin/python - <<'PY'
           import hashlib, json, os, pathlib, zipfile
           build = pathlib.Path("build")
           expected_assets = {
-              "bees-ultimate-kanji-dictionary.zip", "MANIFEST.json", "SHA256SUMS",
+              "bees-ultimate-kanji-dictionary.zip",
+              "bees-ultimate-kanji-dictionary-kanji-view.zip",
+              "MANIFEST.json", "SHA256SUMS",
               "jiten-global-frequency.csv", "source-snapshot.zip", "SOURCE-LOCK.json",
           }
           assert {path.name for path in build.iterdir() if path.is_file()} == expected_assets
@@ -229,6 +235,12 @@ jobs:
           with zipfile.ZipFile(build / "bees-ultimate-kanji-dictionary.zip") as package:
               assert package.read("MANIFEST.json") == manifest_bytes
               assert json.loads(package.read("index.json"))["revision"] == manifest["revision"]
+          with zipfile.ZipFile(build / "bees-ultimate-kanji-dictionary-kanji-view.zip") as package:
+              view = json.loads(package.read("MANIFEST.json"))
+              assert view["codeRevision"] == manifest["codeRevision"]
+              assert view["revision"] == manifest["revision"]
+              assert view["contentHash"] == pathlib.Path("dist/kanji-view/content.sha256").read_text().strip()
+              assert json.loads(package.read("index.json")) == json.loads(pathlib.Path("dist/kanji-view/index.json").read_text())
           lock_bytes = (build / "SOURCE-LOCK.json").read_bytes()
           snapshot = manifest["sources"]["sourceSnapshot"]
           assert hashlib.sha256(lock_bytes).hexdigest() == snapshot["lockSha256"]
@@ -245,11 +257,13 @@ jobs:
           FINAL_COMMIT: ${{ steps.commit.outputs.final_commit }}
           CANDIDATE_REVISION: ${{ steps.preflight.outputs.candidate_revision }}
         run: |
-          mkdir -p candidate/build candidate/dist
-          cp build/bees-ultimate-kanji-dictionary.zip build/MANIFEST.json \
+          mkdir -p candidate/build candidate/dist/kanji-view
+          cp build/bees-ultimate-kanji-dictionary.zip \
+             build/bees-ultimate-kanji-dictionary-kanji-view.zip build/MANIFEST.json \
              build/SHA256SUMS build/jiten-global-frequency.csv \
              build/source-snapshot.zip build/SOURCE-LOCK.json candidate/build/
           cp dist/index.json dist/content.sha256 candidate/dist/
+          cp dist/kanji-view/index.json dist/kanji-view/content.sha256 candidate/dist/kanji-view/
           .venv/bin/python scripts/release_metadata.py create candidate/METADATA.json \
             --date "$BUILD_DATE" \
             --revision "$CANDIDATE_REVISION" \
@@ -308,9 +322,13 @@ jobs:
         run: |
           cp candidate/dist/index.json dist/index.json
           cp candidate/dist/content.sha256 dist/content.sha256
+          mkdir -p dist/kanji-view
+          cp candidate/dist/kanji-view/index.json dist/kanji-view/index.json
+          cp candidate/dist/kanji-view/content.sha256 dist/kanji-view/content.sha256
           git config user.name "Bee release bot"
           git config user.email "release-bot@users.noreply.github.com"
-          git add dist/index.json dist/content.sha256
+          git add dist/index.json dist/content.sha256 \
+            dist/kanji-view/index.json dist/kanji-view/content.sha256
           export GIT_AUTHOR_DATE="${BUILD_DATE}T00:00:00Z"
           export GIT_COMMITTER_DATE="${BUILD_DATE}T00:00:00Z"
           git commit -m "Update dictionary release metadata"
@@ -362,6 +380,7 @@ jobs:
           EOF
           gh release create "$release_tag" \
             candidate/build/bees-ultimate-kanji-dictionary.zip \
+            candidate/build/bees-ultimate-kanji-dictionary-kanji-view.zip \
             candidate/build/MANIFEST.json \
             candidate/build/SHA256SUMS \
             candidate/build/jiten-global-frequency.csv \
@@ -371,10 +390,10 @@ jobs:
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$release_tag\") | .id")"
           test -n "$release_id"
           asset_names="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '[.[].name] | sort | join(" ")')"
-          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
+          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
           rm -rf verify-draft && mkdir verify-draft
           gh release download "$release_tag" --dir verify-draft
-          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
+          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
             cmp "candidate/build/$asset" "verify-draft/$asset"
             local_digest="sha256:$(sha256sum "candidate/build/$asset" | cut -d' ' -f1)"
             remote_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq ".[] | select(.name == \"$asset\") | .digest")"
@@ -401,9 +420,9 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$release_tag"
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag" --jq .id)"
           asset_names="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '[.[].name] | sort | join(" ")')"
-          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
+          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
           rm -rf verify-public verify-latest && mkdir verify-public verify-latest
-          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
+          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
             max_size="$(stat -c %s "candidate/build/$asset")"
             curl --fail --location --retry 2 --retry-all-errors --max-time 300 \
               --max-filesize "$max_size" \
@@ -460,11 +479,11 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RECOVERY_TAG" --jq .immutable)" = true
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RECOVERY_TAG" --jq .id)"
           asset_names="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '[.[].name] | sort | join(" ")')"
-          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
+          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
           rm -rf recovered recovered-latest && mkdir recovered recovered-latest
           gh release download "$RECOVERY_TAG" --dir recovered
           (cd recovered && sha256sum -c SHA256SUMS)
-          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
+          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
             max_size="$(stat -c %s "recovered/$asset")"
             curl --fail --location --retry 2 --retry-all-errors --max-time 300 \
               --max-filesize "$max_size" \
@@ -478,10 +497,13 @@ jobs:
           git fetch --no-tags origin "refs/tags/$RECOVERY_TAG"
           recovery_commit="$(git rev-parse 'FETCH_HEAD^{}')"
           test "$(git rev-parse "$recovery_commit^")" = "$GITHUB_SHA"
-          changed="$(git diff-tree --no-commit-id --name-only -r "$recovery_commit" | sort | tr '\n' ' ')"
-          test "$changed" = "dist/content.sha256 dist/index.json "
+          changed="$(git diff-tree --no-commit-id --name-only -r "$recovery_commit")"
+          # Both indexes carry the new revision; an edition's content may be unchanged.
+          grep -qx 'dist/index.json' <<< "$changed"
+          grep -qx 'dist/kanji-view/index.json' <<< "$changed"
+          test -z "$(grep -vxE 'dist/(kanji-view/)?(index\.json|content\.sha256)' <<< "$changed")"
           python - "$recovery_commit" "$RECOVERY_TAG" <<'PY'
-          import json, pathlib, subprocess, sys
+          import json, pathlib, subprocess, sys, zipfile
           commit, tag = sys.argv[1:]
           manifest = json.loads(pathlib.Path("recovered/MANIFEST.json").read_text())
           index = json.loads(subprocess.check_output(["git", "show", f"{commit}:dist/index.json"]))
@@ -489,6 +511,14 @@ jobs:
           assert manifest["codeRevision"] == commit
           assert manifest["revision"] == tag.removeprefix("v") == index["revision"]
           assert manifest["contentHash"] == content_hash
+          view_index = json.loads(subprocess.check_output(["git", "show", f"{commit}:dist/kanji-view/index.json"]))
+          view_hash = subprocess.check_output(["git", "show", f"{commit}:dist/kanji-view/content.sha256"], text=True).strip()
+          with zipfile.ZipFile("recovered/bees-ultimate-kanji-dictionary-kanji-view.zip") as archive:
+              view = json.loads(archive.read("MANIFEST.json"))
+              assert view["codeRevision"] == commit
+              assert view["contentHash"] == view_hash
+              assert json.loads(archive.read("index.json")) == view_index
+              assert view_index["revision"] == index["revision"]
           PY
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             "$recovery_commit:refs/heads/main"
@@ -523,11 +553,11 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag" --jq .immutable)" = true
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag" --jq .id)"
           asset_names="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '[.[].name] | sort | join(" ")')"
-          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
+          test "$asset_names" = "MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip"
           rm -rf existing existing-latest && mkdir existing existing-latest
           gh release download "$release_tag" --dir existing
           (cd existing && sha256sum -c SHA256SUMS)
-          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
+          for asset in MANIFEST.json SHA256SUMS SOURCE-LOCK.json bees-ultimate-kanji-dictionary-kanji-view.zip bees-ultimate-kanji-dictionary.zip jiten-global-frequency.csv source-snapshot.zip; do
             max_size="$(stat -c %s "existing/$asset")"
             curl --fail --location --retry 2 --retry-all-errors --max-time 300 \
               --max-filesize "$max_size" \
@@ -552,4 +582,11 @@ jobs:
           with zipfile.ZipFile("existing/bees-ultimate-kanji-dictionary.zip") as archive:
               assert archive.read("MANIFEST.json") == manifest_bytes
               assert json.loads(archive.read("index.json"))["revision"] == revision
+          with zipfile.ZipFile("existing/bees-ultimate-kanji-dictionary-kanji-view.zip") as archive:
+              view = json.loads(archive.read("MANIFEST.json"))
+              view_index = json.loads(pathlib.Path("dist/kanji-view/index.json").read_text())
+              assert view["codeRevision"] == commit
+              assert view["contentHash"] == pathlib.Path("dist/kanji-view/content.sha256").read_text().strip()
+              assert json.loads(archive.read("index.json")) == view_index
+              assert view_index["revision"] == revision
           PY

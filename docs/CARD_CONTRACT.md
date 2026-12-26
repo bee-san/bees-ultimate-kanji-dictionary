@@ -1,15 +1,20 @@
 # Bee's Ultimate Kanji Dictionary — Frozen Card Contract
 
 **Status: AUTHORITATIVE / FROZEN.** This document is the single source of truth
-for the canonical card surface of *Bee's Ultimate Kanji Dictionary* — the one
-self-updating Jiten→Yomitan single-ZIP kanji dictionary. Every downstream
+for the canonical card surface of *Bee's Ultimate Kanji Dictionary* — the
+self-updating Jiten→Yomitan kanji dictionary — and for the kanji-view edition
+released next to it. Every downstream
 implementation, verification, and publish task MUST satisfy this contract
 exactly. Do not deviate from it. Where this document and code disagree, the
 build is wrong, not this document.
 
-Canonical output: exactly **one** ZIP, `bees-ultimate-kanji-dictionary.zip`,
-carrying exactly **one** card contract. There are no "editions" and no variant
-cards to choose between.
+Canonical output: exactly **two** ZIPs per release.
+
+- `bees-ultimate-kanji-dictionary.zip`, the **main** dictionary, carries exactly
+  **one** card contract: §1–§5 describe it.
+- `bees-ultimate-kanji-dictionary-kanji-view.zip`, the **kanji-view edition**,
+  carries native kanji data for the kanji views of Yomitan and Hachidori: §6
+  describes it. It is no variant of the card and has no card of its own.
 
 The contract below is enforced today by `src/bees_kanji.py`
 (`_detail_content`, `build_reading_frequency_node`, `build_manifest`) and its
@@ -153,18 +158,47 @@ release.
 
 ---
 
-## 5. Single canonical output
+## 5. The main ZIP: one card surface
 
-Exactly one ZIP (`bees-ultimate-kanji-dictionary.zip`), exactly one card
-contract. One structured **term** entry per character is the shipped surface;
-the native `kanji_bank` is deliberately NOT packaged (Yomitan's "view kanji"
-drilldown routes to a flat renderer CSS cannot style and would hide the pie).
-There are no multiple editions.
+The main ZIP (`bees-ultimate-kanji-dictionary.zip`) has exactly one card
+contract. One structured **term** entry per character is its shipped surface;
+the native `kanji_bank` is deliberately NOT packaged in it (Yomitan's "view
+kanji" drilldown draws a fixed table that would hide the pie). It never gets a
+`term_meta_bank` either: character ranks ship in `kanji_meta_bank`, outside
+word-frequency averages. Its name, title, updater index and download URL never
+change, and it never turns into the kanji-view edition.
+
+---
+
+## 6. The kanji-view edition
+
+For readers who open kanji through the kanji view (issue #9). Built by the same
+run from the same records (`KANJI_VIEW_EDITION`), released together with the main
+ZIP under one revision.
+
+- **Its own identity.** Title *Bee's Ultimate Kanji Dictionary (Kanji view)*,
+  updater index `dist/kanji-view/index.json`, its own download URL and content
+  hash. Both dictionaries can be installed together, and each only ever updates
+  to itself.
+- **Native kanji data only:** `kanji_bank`, `kanji_meta_bank` and the `tag_bank`
+  that names the stats, plus `index.json`, `MANIFEST.json` and
+  `LICENSE-data.txt`. **No term bank**, so it never appears in term results. No
+  media and no stylesheet; nothing from KanjiVG.
+- **One entry per character**, with On and Kun readings, meanings and these
+  stats, each left out when the source has no value: frequency rank, grade, JLPT,
+  strokes, Frequency weight (the pie's legend as text, §2's percentages and
+  English "Other") and common words (§1's words with their kana, no glosses; no
+  kana when the source does not give the whole reading).
+- **KANJIDIC2-only characters** keep what §3 allows and nothing more.
+- **Old forms** (髙) have one meaning, "variant of 高", and no other data.
+- **Banks are split** into at most 1,000 entries, as the main term bank is.
+- The stat named `strokes` stays lower-case and in the `misc` tag category: the
+  `{stroke-count}` Anki marker of both apps looks for exactly that.
 
 ---
 
 ## Change control
 
-Changing anything in §1–§5 requires an explicit new user contract; it is not a
+Changing anything in §1–§6 requires an explicit new user contract; it is not a
 developer decision. Downstream cards implement and verify against this document
 as frozen.
