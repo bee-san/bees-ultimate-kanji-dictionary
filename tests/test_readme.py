@@ -83,6 +83,10 @@ def test_download_and_update_urls_match_generator():
     idx = bk.build_index(revision="0.0.0")
     assert idx["downloadUrl"] in README, "README download URL drifted from generator"
     assert idx["indexUrl"] in README, "README auto-update index URL drifted from generator"
+    view = bk.build_index("0.0.0", bk.KANJI_VIEW_EDITION)
+    assert view["downloadUrl"] in README, "README kanji-view download URL drifted"
+    assert view["indexUrl"] in README, "README kanji-view index URL drifted"
+    assert view["title"] in README
 
 
 def test_documented_build_command_targets_real_module():

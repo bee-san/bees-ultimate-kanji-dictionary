@@ -32,7 +32,12 @@ def test_term_bank_validates_against_schema():
 
 def test_kanji_bank_validates_against_schema():
     entries = [bk.build_kanji_entry(rec(f"{c}.json")) for c in "場男事生行高"]
+    entries.append(bk.build_alias_kanji_entry("髙", "高"))
     jsonschema.validate(entries, schema("dictionary-kanji-bank-v3-schema.json"))
+
+
+def test_tag_bank_validates_against_schema():
+    jsonschema.validate(bk.KANJI_STAT_TAGS, schema("dictionary-tag-bank-v3-schema.json"))
 
 
 def test_term_meta_bank_validates_against_schema():

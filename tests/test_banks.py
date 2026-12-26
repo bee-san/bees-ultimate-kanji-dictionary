@@ -61,7 +61,8 @@ def test_kanji_bank_entry_shape_for_ba():
     assert stats["Frequency rank"] == "57"
     assert stats["Grade"] == "2"
     assert stats["JLPT"] == "N3"
-    assert stats["Strokes"] == "12"
+    # lower-case: both apps' {stroke-count} Anki marker looks for this name
+    assert stats["strokes"] == "12"
 
 
 def test_frequency_meta_entries_present_when_rank_known():
@@ -79,7 +80,7 @@ def test_frequency_meta_omitted_when_rank_absent():
     assert bk.build_kanji_meta(r) is None
 
 
-def test_takahashi_alias_term_only_no_native_or_freq():
+def test_takahashi_alias_invents_no_data():
     entry = bk.build_alias_term_entry("髙", "高")
     assert isinstance(entry, list) and len(entry) == 8
     assert entry[0] == "髙"
@@ -87,6 +88,6 @@ def test_takahashi_alias_term_only_no_native_or_freq():
     # glossary references 高 as the canonical form, no invented Jiten fields
     blob = json.dumps(entry, ensure_ascii=False)
     assert "高" in blob
-    # alias contributes only a term entry: no native kanji or frequency builder
-    assert not hasattr(bk, "build_alias_kanji_entry")
+    # the kanji view gets the same pointer and nothing else
+    assert bk.build_alias_kanji_entry("髙", "高") == ["髙", "", "", "", ["variant of 高"], {}]
     assert not hasattr(bk, "build_alias_kanji_meta")
