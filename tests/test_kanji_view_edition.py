@@ -9,6 +9,8 @@ import json
 import pathlib
 import zipfile
 
+import pytest
+
 import bees_kanji as bk
 
 FIX = pathlib.Path(__file__).resolve().parent.parent / "fixtures"
@@ -69,10 +71,8 @@ def test_rich_character_has_every_stat_its_card_has():
         "Frequency rank": "57", "Grade": "2", "JLPT": "N3", "strokes": "12",
         "Frequency weight": "ば 75%, じょう 25%",
     }
-    assert words.split(", ") == [
-        f"{w['surface']} ({''.join(kana or base for base, kana in w['ruby'])})"
-        for w in record["global_words"]
-    ]
+    assert words.split(", ")[:2] == ["場所 (ばしょ)", "場合 (ばあい)"]
+    assert len(words.split(", ")) == len(record["global_words"])
 
 
 def test_long_reading_tail_is_other_as_in_the_pie():
@@ -86,10 +86,20 @@ def test_long_reading_tail_is_other_as_in_the_pie():
     )
 
 
-def test_a_kana_only_word_is_not_repeated_as_its_own_reading():
+@pytest.mark.parametrize(("furigana", "shown"), [
+    ("場[ば]所[しょ]", "場所 (ばしょ)"),
+    ("その場[ば]", "その場 (そのば)"),
+    ("手[て]を差[さ]し伸[の]べる", "手を差し伸べる (てをさしのべる)"),
+    ("ダメージを与[あた]える", "ダメージを与える (ダメージをあたえる)"),
+    # The source leaves 々 without kana here, so there is no whole reading.
+    ("忌[いまいま]々しい", "忌々しい"),
+    ("ば", "ば"),
+])
+def test_common_words_show_the_whole_reading_or_none(furigana, shown):
     record = _record("場")
-    record["global_words"] = [{"surface": "ば", "ruby": [("ば", "")]}]
-    assert bk.build_kanji_entry(record)[5]["Common words"] == "ば"
+    ruby = bk.parse_furigana(furigana)
+    record["global_words"] = [{"surface": "".join(base for base, _ in ruby), "ruby": ruby}]
+    assert bk.build_kanji_entry(record)[5]["Common words"] == shown
 
 
 def test_kanjidic2_only_character_keeps_only_what_kanjidic2_has():

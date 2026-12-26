@@ -1969,13 +1969,31 @@ def _frequency_weight_stat(record):
     ) or None
 
 
+def _plain_reading(ruby):
+    """A word's whole reading in kana, or None when its ruby does not give one.
+
+    Jiten writes その場[ば]: kana before a kanji share its segment but are not
+    part of the bracketed reading.
+    """
+    reading = ""
+    for base, kana in ruby:
+        if kana:
+            rest = base
+            while rest and _is_frequency_kana(rest[0]):
+                rest = rest[1:]
+            reading += base[:len(base) - len(rest)] + (kana if rest else "")
+        else:
+            reading += base
+    return None if any(map(_is_han_character, reading)) else reading
+
+
 def _common_words_stat(record):
     """The compact card's common words as plain text, or None without any."""
     words = []
     for word in record.get("global_words") or []:
-        reading = "".join(kana or base for base, kana in word["ruby"])
+        reading = _plain_reading(word["ruby"])
         words.append(
-            word["surface"] if reading == word["surface"]
+            word["surface"] if reading in (None, word["surface"])
             else f"{word['surface']} ({reading})"
         )
     return ", ".join(words) or None
