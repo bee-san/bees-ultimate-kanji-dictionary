@@ -109,7 +109,7 @@ https://github.com/bee-san/bees-ultimate-kanji-dictionary/releases/latest/downlo
 
 Yomitan reads the updater index on demand, sees a newer `revision`, and
 re-downloads that ZIP without disturbing your other dictionaries. Both are
-released together, once a month at most.
+released together.
 
 ## Limitations and data semantics
 
